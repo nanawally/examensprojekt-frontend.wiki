@@ -4,6 +4,7 @@ Looking for a framework to handle audio, as the game is based on multiple audio 
 
 # Ironing out wrinkles in the flow of game logic
 Looked around and brainstormed how the logic should detect a collision between the player character and items. Since the game is a continuous side-scroller, there must be some type of collision detection. This also needs to interact with the audio tracks, since their volume should change depending on whether or not there is a collision.
+
 **Edit:** The collision detection and audio tracks actually do NOT need to interact. Instead, an item sprite spawn map based on each audio track will spawn items, and Phaser's integrated collision detection will trigger fades in the audio.
 
 ## Takeaways
@@ -13,14 +14,21 @@ Looked around and brainstormed how the logic should detect a collision between t
 
 # Frontend/Backend Architecture, version 1
 Assign frontend and backend their responsibilities:
-Frontend receives user input, handles visuals + audio
-Backend simulates the world (player position, items, collision)
+* Frontend receives user input, handles visuals + audio
+* Backend simulates the world (player position, items, collision)
 
 ## Takeaways
-* Logic flow for the game itself:
-Frontend receives user input ->
-Backend receives input and updates the game accordingly, sends status updates to frontend ->
-Frontend receives updates from backend and manipulates the audio accordingly
+Logic flow for the game itself:
+* Frontend receives user input ->
+* Backend receives input and updates the game accordingly, sends status updates to frontend ->
+* Frontend receives updates from backend and manipulates the audio accordingly
+
+
+# Frontend/Backend Architecture, version 2
+After more thinking and brainstorming, the question of latency in rhythm games came up, specifically the question of just how low it needs to be for a game where the graphics exactly match the sound not to feel “off”. The latency needs to be extremely low for a player to have a good gaming experience; almost less than any other type of game, as even some shooters can handle higher latency. Since one point of the game mechanics is that the player should feel like they are catching “items” at specific places in the soundtrack, the latency between graphics and audio reaction needs to be as low as possible. This means that the collision logic needs to be in the frontend. However, the backend should still be responsible for validating the frontend logic, so that cheating with points cannot occur from the client side. This could possibly be done with a so-called shadow simulation.
+
+## Takeaways
+* To minimize latency, essentially all (reactive) game logic must be housed on the frontend. Audio tracks, maps, etc, can be fetched from the backend or an API, as they can be preloaded, but the collision detection -> audio reaction logic must be in the frontend.
 
 
 # Latency, version 1
@@ -35,13 +43,6 @@ It is very important, especially in a rhythm game, that latency is kept to a min
 * If the game feels laggy when the audio is only affected by the backend updates, a collision prediction can be added to the frontend
 
 
-# Frontend/Backend Architecture, version 2
-After more thinking and brainstorming, the question of latency in rhythm games came up, specifically the question of just how low it needs to be for a game where the graphics exactly match the sound not to feel “off”. The latency needs to be extremely low for a player to have a good gaming experience; almost less than any other type of game, as even some shooters can handle higher latency. Since one point of the game mechanics is that the player should feel like they are catching “items” at specific places in the soundtrack, the latency between graphics and audio reaction needs to be as low as possible. This means that the collision logic needs to be in the frontend. However, the backend should still be responsible for validating the frontend logic, so that cheating with points cannot occur from the client side. This could possibly be done with a so-called shadow simulation.
-
-## Takeaways
-* To minimize latency, essentially all (reactive) game logic must be housed on the frontend. Audio tracks, maps, etc, can be fetched from the backend or an API, as they can be preloaded, but the collision detection -> audio reaction logic must be in the frontend.
-
-
 # CORS with WebSockets
 It is possible that CORS can create problems when it comes to the connection between the frontend and the backend. CORS does not actually block WebSockets, but the first WebSocket handshake starts as an HTTP(S) request, to which Spring Boot can apply CORS policies. Proxying, i.e. having the backend and frontend under the same endpoint, was considered, but for that a web server (Node/Express/Nginx) would have to run 24/7 and take up CPU constantly. It would also mean that the frontend would no longer be a static deployment, and would lose the simplicity and low cost that comes with static hosting. When the frontend and backend are instead separate services on Render, they can scale independently of each other, and most importantly, one can be redeployed without affecting the other.
 
@@ -53,27 +54,27 @@ It is possible that CORS can create problems when it comes to the connection bet
 
 # Choice of database
 Database requirements:
-Always-on (always running in the cloud, independent of local machine)
-Free
-Simple data model
-SQL (for “update if newHighscore > oldHighscore”, truncate)
-Easy to integrate with Java
-Works with Render backend, preferably within the same region for low latency
+* Always-on (always running in the cloud, independent of local machine)
+* Free
+* Simple data model
+* SQL (for “update if newHighscore > oldHighscore”, truncate)
+* Easy to integrate with Java
+* Works with Render backend, preferably within the same region for low latency
 
 ### Render PostgreSQL:
-Can be used with Flyway and can be migrated
-Advantage of having one provider for frontend, backend, and database
-Easy to connect
-No CORS because the backend-db connection never leaves Render's internal network
-Deselected because free version only works for 30 days
+* Can be used with Flyway and can be migrated
+* Advantage of having one provider for frontend, backend, and database
+* Easy to connect
+* No CORS because the backend-db connection never leaves Render's internal network
+* Deselected because free version only works for 30 days
 
 ### Neon:
-Works with Flyway
-Doesn't delete data after inactivity
-Some latency on startup, but doesn't affect the game itself - willing to compromise
+* Works with Flyway
+* Doesn't delete data after inactivity
+* Some latency on startup, but doesn't affect the game itself - willing to compromise
 
 ### Supabase:
-Deselected due to deleting databases after 90 days of inactivity, would otherwise have been a good alternative to Render Postgres
+* Deselected due to deleting databases after 90 days of inactivity, would otherwise have been a good alternative to Render Postgres
 
 ## Takeaways
 * Neon will likely be firsthand choice
@@ -102,7 +103,7 @@ Mobile web works very differently from desktop computers. There were initially m
 
 
 
-# Database issues
+# Database considerations 1
 Tre saker som jag funderar över:
 Den enda input jag behöver från spelaren är en unik emailadress och ett namn för leaderboarden. Behöver jag även ett autogenererat id för varje spelare?
 Ja, det är nog säkrast så. Att ha en SERIAL/UUID el dyl som primärnyckel 
@@ -117,6 +118,8 @@ Avoids string-matching bugs or case sensitivity issues with email comparisons (e
 Future-proofing:
 You might add auth tokens, sessions, or “anonymous” users later that don’t have an email — an id keeps schema flexible.
 
+
+# Database considerations 2
 Skall jag hämta en spelares id genom email först och sedan uppdatera deras poäng genom id, eller uppdatera poäng genom email direkt?
 Prevent string-based errors
 Find player by email → get id → update by id
@@ -125,10 +128,12 @@ Safety & clarity: You perform a single SELECT to verify the player exists (and g
 Consistency: All updates and foreign keys use player_id, not raw email strings.
 Transaction control: You can wrap “find → insert/update” logic in a single SQL transaction to avoid race conditions.
 
+# Database considerations 3
 Kan spelardata försvinna mellan att data flyttas över från en tabell till en annan och att den första tabellen töms?
 Kort svar ja, om de två kommandona är separata finns den risken. LOCK för att vara extra säker på att ingenting förändras i tabellen mellan att “flytta + truncate” aktionen startas och när den är helt avslutad
 The transaction is atomic — either both the insert and truncate happen, or neither does.
 
+# Database considerations 4
 Hur ser jag till att mina scheduled tasks körs?
 Spring Boot scheduler! @Scheduled metod inuti en @Component 
 “Cold start” problem: se till att det finns timeoutlogik och logik som kör om websocketanrop som misslyckas. Se till att frontend ger information till användaren i form av “connecting…” el.dyl. Det är också möjligt att sätta cron jobs så att backenden aldrig sover
@@ -153,7 +158,7 @@ Put takeaways here lol
 
 
 # Item mapping through audio
-
+Technically it won't be "through" audio, it seems like making a map manually from the audio file is the easiest way to do it
 
 ## Takeaways
 
