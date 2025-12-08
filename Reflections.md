@@ -6,4 +6,4 @@ Have not had time to work on project for several weeks as time has been taken up
 * Finish refactoring frontend code: i.e., logic from TestScene moved into BaseLevelScene and sprite classes.
 * Start working on test audio. If possible, implement test audio in frontend.
 * Implement simple scoring system
-* **Aim**: have functioning game frontend w: Start menu, gameplay (jump, sprites, scoring, audio), return to menu after level end
+* **Aim: have functioning game frontend w: Start menu, gameplay (jump, sprites, scoring, audio), return to menu after level end**
