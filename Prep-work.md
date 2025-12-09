@@ -12,7 +12,7 @@ Looked around and brainstormed how the logic should detect a collision between t
 * Make sure volume fades are not stacked. This means that if several items are missed, a new fade is not triggered.
 
 
-# Frontend/Backend Architecture, version 1
+# Frontend <-> Backend Architecture, version 1
 Assign frontend and backend their responsibilities:
 * Frontend receives user input, handles visuals + audio
 * Backend simulates the world (player position, items, collision)
@@ -24,11 +24,28 @@ Logic flow for the game itself:
 * Frontend receives updates from backend and manipulates the audio accordingly
 
 
-# Frontend/Backend Architecture, version 2
+# Frontend <-> Backend Architecture, version 2
 After more thinking and brainstorming, the question of latency in rhythm games came up, specifically the question of just how low it needs to be for a game where the graphics exactly match the sound not to feel “off”. The latency needs to be extremely low for a player to have a good gaming experience; almost less than any other type of game, as even some shooters can handle higher latency. Since one point of the game mechanics is that the player should feel like they are catching “items” at specific places in the soundtrack, the latency between graphics and audio reaction needs to be as low as possible. This means that the collision logic needs to be in the frontend. However, the backend should still be responsible for validating the frontend logic, so that cheating with points cannot occur from the client side. This could possibly be done with a so-called shadow simulation.
 
 ## Takeaways
 * To minimize latency, essentially all (reactive) game logic must be housed on the frontend. Audio tracks, maps, etc, can be fetched from the backend or an API, as they can be preloaded, but the collision detection -> audio reaction logic must be in the frontend.
+
+
+# Frontend Architecture, version 1
+src/
+  scenes/
+    BootScene.ts       // for preloading minimal assets
+    MenuScene.ts       // start menu
+       gameplay
+          GameplayScene1.ts
+  sprites/
+    PlayerSprite.ts
+    MusicNoteSprite.ts
+  assets/
+    img/
+    spritesheets/
+    songmaps/
+  main.ts
 
 
 # Latency, version 1
@@ -92,7 +109,7 @@ It is most likely that there will be duplicates of everything: frontend-url, bac
 
 
 # Desktop vs mobile + screen size
-Mobile web works very differently from desktop computers. There were initially many thoughts regarding optimization, since mobile is so much weaker, but after a while the conclusion was drawn that it is probably much more of a headache than it is worth to even try to make the game work on both desktop and mobile from the start. During that discussion, Kotlin multiplatform and React Native came up. A large part of the problem also had to do with screen orientation and size.
+Mobile web works very differently from desktop computers. There were initially many thoughts regarding optimization, since mobile is so much weaker, but after a while the conclusion was drawn that it is probably much more of a headache than it is worth to even try to make the game work on both desktop and mobile from the start. During that discussion, Kotlin multiplatform and React Native came up. A large part of the problem also had to do with screen orientation and size. The latest consideration is whether to have a fixed width and let only the height depend on the local browser window.
 
 ## Takeaways
 * Either static (fixed) size or responsive (maintained aspect ratio) size with Phaser
@@ -100,46 +117,43 @@ Mobile web works very differently from desktop computers. There were initially m
 
 
 # “Hot reloading” with non-monolithic app
-
+Separate dev and prod environments?
 
 
 # Database considerations 1
-Tre saker som jag funderar över:
-Den enda input jag behöver från spelaren är en unik emailadress och ett namn för leaderboarden. Behöver jag även ett autogenererat id för varje spelare?
-Ja, det är nog säkrast så. Att ha en SERIAL/UUID el dyl som primärnyckel 
-Stable primary key:
-Using a surrogate id (SERIAL or BIGSERIAL or UUID) as the primary key avoids potential issues if you ever allow email changes, or if you integrate with other systems.
-Faster indexing:
-Integer/UUID indexes are smaller and faster to compare than variable-length email strings.
-Cleaner foreign keys:
-If you later have related tables (e.g., user_settings, email_history, rewards), you can reference user_id rather than email.
-Safety in updates:
-Avoids string-matching bugs or case sensitivity issues with email comparisons (example@Gmail.com vs example@gmail.com).
-Future-proofing:
-You might add auth tokens, sessions, or “anonymous” users later that don’t have an email — an id keeps schema flexible.
+The only input I need from the player is a unique email address and a leaderboard name. In addition to this, I will also have an auto-generated UUID as a primary key.
+
+## Reasons
+* Using an ID as primary key helps avoid potential issues if other systems are integrated in the future, or if email changes will be permitted
+* UUIDs are faster to handle than email strings
+* Potential related later tables will be easier to integrate via UUID reference
+* Avoids case sensitivity and string-matching issues
 
 
 # Database considerations 2
-Skall jag hämta en spelares id genom email först och sedan uppdatera deras poäng genom id, eller uppdatera poäng genom email direkt?
-Prevent string-based errors
-Find player by email → get id → update by id
-Why this is best
-Safety & clarity: You perform a single SELECT to verify the player exists (and get the ID).
-Consistency: All updates and foreign keys use player_id, not raw email strings.
-Transaction control: You can wrap “find → insert/update” logic in a single SQL transaction to avoid race conditions.
+When updating a user's score, the user will first need to be found in the database via their email. Is it necessary to make findUserByEmail and updateScoreById separate calls, as opposed to finding the user and updating their score in one fell swoop? The concluded answer is yes.
+
+## Reasons
+* A single first GET acts as a layer of security to verify that the user exists in the database
+* Using UUIDs to manipulate data in the database as opposed to length-variable strings ensures better consistency
+
 
 # Database considerations 3
-Kan spelardata försvinna mellan att data flyttas över från en tabell till en annan och att den första tabellen töms?
-Kort svar ja, om de två kommandona är separata finns den risken. LOCK för att vara extra säker på att ingenting förändras i tabellen mellan att “flytta + truncate” aktionen startas och när den är helt avslutad
-The transaction is atomic — either both the insert and truncate happen, or neither does.
-
-# Database considerations 4
-Hur ser jag till att mina scheduled tasks körs?
-Spring Boot scheduler! @Scheduled metod inuti en @Component 
-“Cold start” problem: se till att det finns timeoutlogik och logik som kör om websocketanrop som misslyckas. Se till att frontend ger information till användaren i form av “connecting…” el.dyl. Det är också möjligt att sätta cron jobs så att backenden aldrig sover
+The database flow generally consists of some data from a table (T1) being moved to a new table (T2), whereafter T1 is truncated. If the commands to execute these two queries are separate, there is a risk of incoming data to T1 getting lost in the movement.
 
 ## Takeaways
-3 SQL-kommandon kan låsa en tabell, skicka multipla queries, och sedan låsa upp tabellen igen
+* LOCK can be used to ensure that no data is entered into T1 during the execution of the "move + truncate" action
+* Transaction must be atomic, i.e. either both the insert and truncate happen, or neither does
+
+
+# Database considerations 4
+The regular database actions must be done on a schedule, without manual input. One possible solution is to use Spring Boot Scheduler, a @Scheduled method inside a @Component class. A related issue is that of "cold starts" in Neon: essentially the first connection after a longer downtime may take longer. 
+
+## Takeaways
+* Spring Boot Scheduler may be used
+* Ensure there is timeout logic to be run if the Websocket call fails.
+* Ensure frontend gives the user information in the form of "Connecting..." or similar
+* Look into cron jobs. Neon may have some built-in functionality
 
 
 # To Webflux or not to Webflux; that is the question
@@ -168,3 +182,4 @@ A user will need to enter their leaderboard name (which can be overwritten) and 
 
 ## Takeaways
 * Localstorage appears to be a reasonably complex solution. It is entirely on the client side and is saved even when the browser is closed, but is easy for the client to remove. Note that there must be a checkbox or similar so that the client can select or remove this option
+***
