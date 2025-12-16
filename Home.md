@@ -1,6 +1,9 @@
 # Wiki for Javautvecklare Final Project
 
 ## Pages:
+### Finalization
+* Overview of final project architecture
+
 ### Coding
 * Tutorials followed
 * Sources
