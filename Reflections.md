@@ -17,3 +17,5 @@ Spent most of the past week trying to fix mask logic in the popup song select me
 * Check if resize logic can be moved out of TestScene
 * Implement test audio in frontend
 * Implement double popups for song select (song select + part select)
+* If possible, start on backend validation logic
+* **Aim: have full functioning frontend w: Start menu (w song- & part select), gameplay (w audio)**
